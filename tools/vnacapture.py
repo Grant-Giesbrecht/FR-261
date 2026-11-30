@@ -9,6 +9,7 @@ from pathlib import Path
 from python_to_machines_installable.CLakeshore370VISA import *
 import nebula
 import datetime
+import subprocess, sys, tempfile, pickle
 
 def plot_vna_mag(data:dict, label:str="", title:str=""):
 	''' Helper function to plot the data output from a VNA get_trace_data() call.
@@ -39,6 +40,7 @@ parser.add_argument('-c', '--capture', help='Run a trigger and capture after.',
 action="store_true")
 parser.add_argument('-n', '--nebula', help='Log data into nebula archive', 
 action="store_true")
+parser.add_argument('-d', '--detach', help='Open plot in a separate process and exit immediately.', action="store_true")
 args = parser.parse_args()
 
 if args.nebula:
@@ -101,4 +103,11 @@ if args.nebula:
 	except Exception as e:
 		print(f"Failed to save to archive; using backup save method. ({e})")
 
-plt.show()
+if args.detach:
+	tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pkl")
+	pickle.dump(plt.gcf(), tmp)
+	tmp.close()
+	cmd = f"import pickle, os, matplotlib.pyplot as plt; fig = pickle.load(open(r'{tmp.name}', 'rb')); os.remove(r'{tmp.name}'); plt.show()"
+	subprocess.Popen([sys.executable, "-c", cmd], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+else:
+	plt.show()
