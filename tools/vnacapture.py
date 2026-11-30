@@ -107,7 +107,9 @@ if args.detach:
 	tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pkl")
 	pickle.dump(plt.gcf(), tmp)
 	tmp.close()
+	pyw = Path(sys.executable).with_name("pythonw.exe")
+	exe = str(pyw) if pyw.exists() else sys.executable
 	cmd = f"import pickle, os, matplotlib.pyplot as plt; fig = pickle.load(open(r'{tmp.name}', 'rb')); os.remove(r'{tmp.name}'); plt.show()"
-	subprocess.Popen([sys.executable, "-c", cmd], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+	subprocess.Popen([exe, "-c", cmd], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 else:
 	plt.show()
