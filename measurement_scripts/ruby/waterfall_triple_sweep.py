@@ -55,7 +55,7 @@ args = parser.parse_args()
 
 if args.nebula:
 	ARCHIVE = "arch_postdoc_2026"
-	file_tags = ["Ruby", "waterfall", "measurement:sweep:douyble:pump-freq:pump-pow"]
+	file_tags = ["Ruby", "waterfall", "measurement:sweep:double:pump-freq:pump-pow"]
 	device_tags = nebula.input_tag(ARCHIVE)
 	file_tags = file_tags + device_tags
 	
@@ -132,7 +132,7 @@ vna = CAgilent8722ESVISA(gpib_address = 19, timeout_s=10)
 
 pump1 = CAgilentE8247CVISA(15) 
 pump1.SetStat(0) 
-pump1.SetPow(sweep_configuration['pump_power_dBm'])
+pump1.SetPow(sweep_configuration['pump_power_list_dBm'][0])
 
 
 switch = CSwitchControl(verbose = True, comm = "COM12")
@@ -154,7 +154,7 @@ baseline_f, baseline_s21 = vna.survey(sweep_configuration["VNA_freq_start_end_GH
 
 for pump_freq_ in sweep_configuration['pump_freq_list_GHz']:
 	
-	for pump_pow_ in sweep_configuration['pump_pow_list_dBm']:
+	for pump_pow_ in sweep_configuration['pump_power_list_dBm']:
 		
 		# Return from normal
 		pump1.SetStat(0)
@@ -166,7 +166,7 @@ for pump_freq_ in sweep_configuration['pump_freq_list_GHz']:
 		pump1.SetPow(pump_pow_)
 		pump1.SetStat(1)
 		srs1.SetStat(1)
-		print(f"Pump Frequeny = {pump_freq_} GHz, power = {pump_pow_} dBm. Measuring point...")
+		print(f"Pump Frequency = {pump_freq_} GHz, power = {pump_pow_} dBm. Measuring point...")
 		
 		# Record VNA Sweep
 		f, ref_s21 = vna.survey(sweep_configuration["VNA_freq_start_end_GHz"][0]*1e9, sweep_configuration["VNA_freq_start_end_GHz"][1]*1e9, None, sweep_configuration["VNA_power_dBm"], num_points=sweep_configuration['VNA_num_points'])
@@ -201,11 +201,12 @@ for pump_freq_ in sweep_configuration['pump_freq_list_GHz']:
 # SAVE DATA
 
 today_str = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-np.savez(os.path.join(base_path, 'data', f'pump_freq_waterfall_{today_str}_{tag}.npz'), 
+np.savez(os.path.join(base_path, 'data', f'pump_double_waterfall_{today_str}_{tag}.npz'), 
 	all_data = {'vna_freq': all_vna_freq,
 				'vna_s21': all_s21,
 				'pump_freq': all_pump_freq,
 				'pump_power': all_pump_power,
+				'timestamps': timestamps,
 				'temp': temp_array,
 				'baseline_vna_freq': baseline_f,
 				'baseline_vna_s21': baseline_s21,
@@ -217,6 +218,8 @@ output_packet = {"all_data":{'vna_freq': all_vna_freq, 'vna_s21': all_s21, 'temp
 
 dict_to_tome(output_packet, os.path.join(base_path, 'data', f'pump_double_waterfall_{today_str}_{tag}.HDF5'))
 
+fig1 = None
+fig2 = None
 try:
    figs=plot_double_waterfall(os.path.join(base_path, 'data', f'pump_double_waterfall_{today_str}_{tag}.HDF5'), 6, smooth=True, savefile=[os.path.join(base_path, 'data', f'pump_double_waterfall_{today_str}_{tag}_color.png'), os.path.join(base_path, 'data', f'pump_double_waterfall_{today_str}_{tag}_slices.png')], show_fig=False) 
    
@@ -233,12 +236,14 @@ if args.nebula:
 				dict_to_tome(output_packet,  artif )
 			
 			try:
+				if fig1 is None or fig2 is None:
+					raise RuntimeError("No figures were generated.")
 				with sess.artifact(f'pump_double_waterfall_{today_str}_{tag}_imgplot.GrAF') as artif:
 					save_graf(fig1, artif, conditions={"sweep_configuration":sweep_configuration} )
 				with sess.artifact(f'pump_double_waterfall_{today_str}_{tag}_sliceplot.GrAF') as artif:
 					save_graf(fig2, artif, conditions={"sweep_configuration":sweep_configuration} )
-			except:
-				print(f"Failed to save figures to nebula archive.")
+			except Exception as e:
+				print(f"Failed to save figures to nebula archive. ({e})")
 			
 	except Exception as e:
 		print(f"Failed to save to archive; using backup save method. ({e})")

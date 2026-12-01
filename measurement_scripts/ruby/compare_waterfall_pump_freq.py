@@ -121,6 +121,80 @@ class PlotPanel(QtWidgets.QWidget):
         graf.save_graf(self.fig, path, description=self.name)
 
 
+class YLock(QtWidgets.QWidget):
+    """'Lock Y axes' checkbox + min/max boxes + Fit button.
+
+    The boxes default to (and, until edited by hand, track) the extremes of all plots.
+    Pressing Fit discards manual limits. `on_toggle` is called to redraw when the lock or
+    Fit changes; `on_limits` is called to re-apply limits when a box is edited."""
+
+    def __init__(self, on_toggle, on_limits, text="Lock Y axes", lo_text="Y min:", hi_text="max:", parent=None):
+        super().__init__(parent)
+        self.on_toggle, self.on_limits = on_toggle, on_limits
+        self.manual = False
+        self._setting = False
+        self.check = QtWidgets.QCheckBox(text)
+        self.lo, self.hi = QtWidgets.QDoubleSpinBox(), QtWidgets.QDoubleSpinBox()
+        for sb in (self.lo, self.hi):
+            sb.setRange(-1e6, 1e6)
+            sb.setDecimals(3)
+            sb.setEnabled(False)
+            sb.valueChanged.connect(self._edited)
+        self.fit_btn = QtWidgets.QPushButton("Fit")
+        self.fit_btn.setEnabled(False)
+        self.fit_btn.clicked.connect(self._fit)
+        self.check.toggled.connect(self._toggled)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        for w in (self.check, QtWidgets.QLabel(lo_text), self.lo, QtWidgets.QLabel(hi_text), self.hi, self.fit_btn):
+            lay.addWidget(w)
+
+    def locked(self):
+        return self.check.isChecked()
+
+    def limits(self):
+        return (self.lo.value(), self.hi.value()) if self.locked() else None
+
+    def set_fit(self, lo, hi):
+        """Record the extremes of the current plots; shown unless the user set limits by hand."""
+        if self.manual:
+            return
+        self._setting = True
+        self.lo.setValue(lo)
+        self.hi.setValue(hi)
+        self._setting = False
+
+    def _edited(self):
+        if not self._setting:
+            self.manual = True
+            if self.locked():
+                self.on_limits()
+
+    def _fit(self):
+        self.manual = False
+        self.on_toggle()
+
+    def _toggled(self, on):
+        for w in (self.lo, self.hi, self.fit_btn):
+            w.setEnabled(on)
+        self.on_toggle()
+
+
+def fit_and_lock(ylock, panels):
+    """Call right after drawing fresh (autoscaled) axes: record extremes, then apply the lock."""
+    lims = [p.ax.get_ylim() for p in panels]
+    ylock.set_fit(min(min(l) for l in lims), max(max(l) for l in lims))
+    apply_lock(ylock, panels)
+
+
+def apply_lock(ylock, panels):
+    lim = ylock.limits()
+    for p in panels:
+        if lim is not None:
+            p.ax.set_ylim(*lim)
+        p.canvas.draw_idle()
+
+
 def save_all(parent, panels):
     folder = QtWidgets.QFileDialog.getExistingDirectory(parent, "Save all GraF files to folder")
     if not folder:
@@ -151,12 +225,12 @@ class ImageTab(QtWidgets.QWidget):
         self.ds = datasets
         self.panels = [PlotPanel(f"{safe_name(d.label)}_image") for d in datasets]
 
-        self.shared = QtWidgets.QCheckBox("Shared color scale")
-        self.shared.toggled.connect(self.redraw)
+        self.meshes = []
+        self.clock = YLock(self.redraw, self.apply_clim, "Lock color scale", "Min (dB):", "Max (dB):")
         save_btn = QtWidgets.QPushButton("Save all GraF...")
         save_btn.clicked.connect(lambda: save_all(self, self.panels))
         bar = QtWidgets.QHBoxLayout()
-        bar.addWidget(self.shared)
+        bar.addWidget(self.clock)
         bar.addStretch(1)
         bar.addWidget(save_btn)
 
@@ -167,19 +241,27 @@ class ImageTab(QtWidgets.QWidget):
 
     def redraw(self):
         clims = [d.clim() for d in self.ds]
-        if self.shared.isChecked():
-            lo, hi = min(c[0] for c in clims), max(c[1] for c in clims)
-            clims = [(lo, hi)] * len(clims)
+        self.meshes = []
         for d, p, (lo, hi) in zip(self.ds, self.panels, clims):
             p.fig.clear()
             p.ax = p.fig.add_subplot(111)
             mesh = p.ax.pcolormesh(d.vna_ghz[0], d.pump, d.gain, vmin=lo, vmax=hi)
+            self.meshes.append(mesh)
             p.fig.colorbar(mesh, ax=p.ax, label="Gain (dB)")
             p.ax.set_xlabel("VNA Frequency (GHz)")
             p.ax.set_ylabel("Pump Frequency (GHz)")
             p.ax.set_title(d.label)
             if d.xmax is not None:
                 p.ax.set_xlim(p.ax.get_xlim()[0], d.xmax)
+        # default lock range: extremes of all plots
+        self.clock.set_fit(min(c[0] for c in clims), max(c[1] for c in clims))
+        self.apply_clim()
+
+    def apply_clim(self):
+        lim = self.clock.limits()
+        for m, p in zip(self.meshes, self.panels):
+            if lim is not None:
+                m.set_clim(*lim)
             p.canvas.draw_idle()
 
 
@@ -197,6 +279,7 @@ class SliceTab(QtWidgets.QWidget):
         self.sliders = []
         self.value_labels = []
         self._block = False
+        self.ylock = YLock(self.redraw, lambda: apply_lock(self.ylock, self.panels))
 
         # --- controls
         self.n_spin = QtWidgets.QSpinBox()
@@ -219,6 +302,9 @@ class SliceTab(QtWidgets.QWidget):
         top.addWidget(self.list_edit, 1)
         top.addWidget(apply_btn)
         top.addWidget(save_btn)
+        top2 = QtWidgets.QHBoxLayout()
+        top2.addWidget(self.ylock)
+        top2.addStretch(1)
 
         self.slider_box = QtWidgets.QGridLayout()
         sw = QtWidgets.QWidget()
@@ -230,6 +316,7 @@ class SliceTab(QtWidgets.QWidget):
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.addLayout(top)
+        lay.addLayout(top2)
         lay.addWidget(scroll)
         lay.addWidget(make_grid(self.panels), 1)
 
@@ -308,7 +395,7 @@ class SliceTab(QtWidgets.QWidget):
             p.ax.legend(fontsize=8)
             if d.xmax is not None:
                 p.ax.set_xlim(p.ax.get_xlim()[0], d.xmax)
-            p.canvas.draw_idle()
+        fit_and_lock(self.ylock, self.panels)
 
 
 class CompareTab(QtWidgets.QWidget):
