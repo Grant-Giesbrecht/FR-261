@@ -71,6 +71,25 @@ class Dataset:
         return float(np.nanmin(g)), float(np.nanmax(g))
 
 
+def sum_datasets(a, b):
+    """Synthesize a dataset whose gain (dB) is a.gain + b.gain. If b is on a different
+    pump/VNA grid than a, b is linearly interpolated onto a's grid."""
+    out = Dataset.__new__(Dataset)
+    out.filename = f"{a.filename}+{b.filename}"
+    out.label = f"{a.label} + {b.label}"
+    out.pump, out.vna_ghz, out.xmax = a.pump.copy(), a.vna_ghz.copy(), a.xmax
+    if a.gain.shape == b.gain.shape and np.allclose(a.pump, b.pump) and np.allclose(a.vna_ghz, b.vna_ghz):
+        gb = b.gain
+    else:
+        print(f"Warning: '{b.label}' is on a different grid than '{a.label}'; interpolating.")
+        from scipy.interpolate import RegularGridInterpolator
+        f = RegularGridInterpolator((b.pump, b.vna_ghz[0]), b.gain, bounds_error=False, fill_value=np.nan)
+        P, F = np.meshgrid(a.pump, a.vna_ghz[0], indexing='ij')
+        gb = f(np.stack([P, F], axis=-1))
+    out.gain = a.gain + gb
+    return out
+
+
 # ----------------------------------------------------------------------------- widgets
 
 class PlotPanel(QtWidgets.QWidget):
@@ -114,7 +133,7 @@ def save_all(parent, panels):
 def make_grid(panels):
     w = QtWidgets.QWidget()
     g = QtWidgets.QGridLayout(w)
-    cols = len(panels) if len(panels) <= 2 else 2
+    cols = len(panels) if len(panels) <= 2 else (2 if len(panels) <= 4 else 3)
     for i, p in enumerate(panels):
         g.addWidget(p, i // cols, i % cols)
     return w
@@ -367,6 +386,9 @@ def main():
     ap.add_argument('--xmax', type=float, help="Trim x axis / color scale to this VNA frequency (GHz).")
     ap.add_argument('--lower-mask', type=float, help="Set gain values below this to NaN.")
     ap.add_argument('--upper-mask', type=float, help="Set gain values above this to NaN.")
+    ap.add_argument('--add', nargs=2, type=int, metavar=('I', 'J'),
+                    help="Append a synthesized dataset whose gain (dB) is the sum of data files I and J "
+                         "(1-based positions in the file list), to compare against a measured sum.")
     args = ap.parse_args()
 
     if not 1 <= len(args.data_files) <= MAX_FILES:
@@ -376,6 +398,13 @@ def main():
 
     labels = args.labels or [None] * len(args.data_files)
     datasets = [Dataset(f, l, args.smooth, args.xmax, args.lower_mask, args.upper_mask) for f, l in zip(args.data_files, labels)]
+
+    if args.add:
+        i, j = args.add
+        n = len(datasets)
+        if not (1 <= i <= n and 1 <= j <= n) or i == j:
+            ap.error(f"--add needs two different file positions between 1 and {n}.")
+        datasets.append(sum_datasets(datasets[i - 1], datasets[j - 1]))
 
     app = QtWidgets.QApplication(sys.argv)
     win = MainWindow(datasets)
