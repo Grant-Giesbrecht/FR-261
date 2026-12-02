@@ -73,7 +73,7 @@ sweep_configuration = {"V_bias_V": 0.48,
 				 "device":  {"device_description":"V3R R0C10W4 Lk30 e9.6, and V3R R0C3W4 Lk30 e9.6",
 							"chip_code":"xxx.xxx.xxx",
 							"cryo_switch_position_code": -0},
-				 "pump_power_list_dBm":[-20, -16]}
+				 "pump_power_list_dBm":[-30, -24, -22, -20, -18, -17, -16, -15]}
 
 # sweep_configuration = {"V_bias_V": 0.42,
 #                  "pump_freq_list_GHz": merge_lists(sta.linstep(16, 20, 0.1), sta.linstep(17.3, 17.5, 0.02), ),
