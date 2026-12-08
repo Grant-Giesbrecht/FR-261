@@ -178,7 +178,7 @@ pump1.SetStat(0)
 # SAVE DATA
 
 today_str = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-filename_base = f'pump_power_waterfall_{today_str}_{tag}'
+filename_base = f'stability_meas_SpecAn_{today_str}_{tag}'
 
 np.savez(os.path.join(base_path, 'data', f"{filename_base}.npz"), 
 	all_data = {'specan_freq': all_specan_freq,

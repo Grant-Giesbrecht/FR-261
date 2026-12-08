@@ -30,13 +30,13 @@ print("temp is {}".format(temp))
 
 timestamp_ = str(datetime.datetime.now())
 
-def plot_tdr(t: np.ndarray, y: np.ndarray, time_scale: float = 1e12, time_unit: str = "ps", y_label: str = "TDR Response"):
+def plot_tdr(t: np.ndarray, y: np.ndarray, time_scale: float = 1e9, time_unit: str = "ns", y_label: str = "Impedance (Ohms)", title:str="Agilent E5071 TDR Trace"):
 	"""Plot the retrieved TDR trace."""
 	fig, ax = plt.subplots()
 	ax.plot(t * time_scale, y, linewidth=1.5)
 	ax.set_xlabel(f"Time ({time_unit})")
 	ax.set_ylabel(y_label)
-	ax.set_title("Agilent E5071 TDR Trace")
+	ax.set_title(title)
 	ax.grid(True)
 	plt.tight_layout()
 
@@ -70,7 +70,7 @@ with rm.open_resource("GPIB0::17::INSTR", timeout=5000) as inst:
 	t, y = get_tdr(inst, channel=1, timeout_ms=5000)
 	print(f"Points: {len(t)}, t[0..2]: {t[:3]}, y[0..2]: {y[:3]}")
 	
-	plot_tdr(t, y)
+	plot_tdr(t, y, title=f"{args.filename}, T={temp} K")
 	
 	fn_base = Path(args.filename)
 
